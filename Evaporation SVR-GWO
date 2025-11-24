@@ -1,0 +1,142 @@
+import numpy as np
+import pandas as pd
+from sklearn.svm import SVR
+from sklearn.metrics import mean_squared_error, r2_score
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import StandardScaler
+
+# -----------------------------
+#  Gray Wolf Optimizer (GWO)
+# -----------------------------
+def GWO(obj_function, dim, lb, ub, num_wolves=15, max_iter=50):
+    # Initialize wolves
+    wolves = np.random.uniform(lb, ub, (num_wolves, dim))
+
+    # Fitness values
+    fitness = np.array([obj_function(w) for w in wolves])
+
+    # Alpha, Beta, Delta wolves
+    alpha, beta, delta = None, None, None
+
+    # Sort wolves
+    sorted_idx = fitness.argsort()
+    alpha = wolves[sorted_idx[0]]
+    beta  = wolves[sorted_idx[1]]
+    delta = wolves[sorted_idx[2]]
+
+    # Main loop
+    for t in range(max_iter):
+        a = 2 - t * (2 / max_iter)  # coefficient decreases linearly
+
+        for i in range(num_wolves):
+            for j in range(dim):
+                r1, r2 = np.random.rand(), np.random.rand()
+                A1 = 2 * a * r1 - a
+                C1 = 2 * r2
+                D_alpha = abs(C1 * alpha[j] - wolves[i][j])
+                X1 = alpha[j] - A1 * D_alpha
+
+                r1, r2 = np.random.rand(), np.random.rand()
+                A2 = 2 * a * r1 - a
+                C2 = 2 * r2
+                D_beta = abs(C2 * beta[j] - wolves[i][j])
+                X2 = beta[j] - A2 * D_beta
+
+                r1, r2 = np.random.rand(), np.random.rand()
+                A3 = 2 * a * r1 - a
+                C3 = 2 * r2
+                D_delta = abs(C3 * delta[j] - wolves[i][j])
+                X3 = delta[j] - A3 * D_delta
+
+                wolves[i][j] = (X1 + X2 + X3) / 3
+
+                wolves[i][j] = np.clip(wolves[i][j], lb[j], ub[j])
+
+        # Update fitness
+        fitness = np.array([obj_function(w) for w in wolves])
+        sorted_idx = fitness.argsort()
+        alpha = wolves[sorted_idx[0]]
+        beta  = wolves[sorted_idx[1]]
+        delta = wolves[sorted_idx[2]]
+
+    return alpha
+
+
+# ---------------------------------------
+# Load Dataset (Evaporation.csv)
+# ---------------------------------------
+data = pd.read_csv("Evaporation.csv")
+
+X = data.iloc[:, 0:3].values   # سه فیچر اول
+y = data.iloc[:, 3].values     # ستون آخر لیبل تبخیر
+
+# Split data 70% training و 30% testing
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.30, random_state=42
+)
+
+# Standardization (برای SVR ضروری است)
+sc_X = StandardScaler()
+sc_y = StandardScaler()
+
+X_train = sc_X.fit_transform(X_train)
+X_test = sc_X.transform(X_test)
+
+y_train = sc_y.fit_transform(y_train.reshape(-1, 1)).ravel()
+
+
+# --------------------------
+#  Objective Function for GWO
+# --------------------------
+def objective_function(params):
+    C, epsilon, gamma = params
+
+    # Model
+    model = SVR(C=C, epsilon=epsilon, gamma=gamma)
+
+    model.fit(X_train, y_train)
+    y_pred = model.predict(X_train)
+
+    mse = mean_squared_error(y_train, y_pred)
+    return mse  # minimize MSE
+
+
+# --------------------------
+#  Hyperparameter Search Range
+# --------------------------
+lb = [0.1, 0.001, 0.0001]   # C , epsilon , gamma
+ub = [1000, 1, 1]
+
+best_params = GWO(
+    obj_function=objective_function,
+    dim=3,
+    lb=lb,
+    ub=ub,
+    num_wolves=20,
+    max_iter=40
+)
+
+best_C, best_epsilon, best_gamma = best_params
+
+print("Best Parameters Found by GWO:")
+print("C =", best_C)
+print("Epsilon =", best_epsilon)
+print("Gamma =", best_gamma)
+
+# --------------------------
+#  Final Model (SVR–GWO)
+# --------------------------
+model = SVR(C=best_C, epsilon=best_epsilon, gamma=best_gamma)
+model.fit(X_train, y_train)
+
+y_pred_test = sc_y.inverse_transform(model.predict(X_test))
+
+# --------------------------
+#  Performance
+# --------------------------
+rmse = np.sqrt(mean_squared_error(y_test, y_pred_test))
+r2 = r2_score(y_test, y_pred_test)
+
+print("\nSVR–GWO Test Results:")
+print("RMSE =", rmse)
+print("R² =", r2)
